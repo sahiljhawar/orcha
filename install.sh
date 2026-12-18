@@ -9,6 +9,7 @@
 #   ORCHA_REPO      GitHub owner/name (default sahiljhawar/orcha)
 #   ORCHA_LOCAL     path to a built binary: link it instead of downloading (used by build.sh)
 #   ORCHA_NO_RC     set to 1 to leave your shell startup files alone
+#   ORCHA_DEPLOY    set to 1 to also install orcha on your Rex hosts (runs `orcha deploy`)
 set -eu
 
 REPO="${ORCHA_REPO:-sahiljhawar/orcha}"
@@ -30,8 +31,8 @@ else
 
     case "$(uname -s)-$(uname -m)" in
         Darwin-arm64) ASSET=orcha-macos-arm64 ;;
-        Linux-x86_64) ASSET=orcha-linux-x86_64-manylinux ;;
-        Linux-aarch64 | Linux-arm64) ASSET=orcha-linux-aarch64-manylinux ;;
+        Linux-x86_64) ASSET=orcha-linux-x86_64 ;;
+        Linux-aarch64 | Linux-arm64) ASSET=orcha-linux-aarch64 ;;
         *) die "no prebuilt binary for $(uname -s) $(uname -m). Build from source: ./build.sh" ;;
     esac
 
@@ -78,10 +79,12 @@ say "Installed $("$ORCHA" x-version 2>/dev/null || echo orcha) to $ORCHA"
 START="# >>> orcha >>>"
 END="# <<< orcha <<<"
 CHANGED=""
+ALREADY=""
+FISH=""
 
 add_block() { # file, shell
     f="$1"
-    [ -f "$f" ] && grep -qF "$START" "$f" && return 0
+    if [ -f "$f" ] && grep -qF "$START" "$f"; then ALREADY="$ALREADY $f"; return 0; fi
     {
         printf '\n%s\n' "$START"
         case ":$PATH:" in
@@ -119,17 +122,40 @@ if [ -z "${ORCHA_NO_RC:-}" ]; then
         FISHDIR="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
         mkdir -p "$FISHDIR"
         "$ORCHA" completion fish >"$FISHDIR/orcha.fish"
+        FISH="$FISHDIR/orcha.fish"
     fi
 fi
 
-if [ -n "$CHANGED" ]; then
-    say ""
-    say "Shell completion set up in:$CHANGED"
-    say "Open a new terminal, or run: exec \$SHELL"
+say ""
+if [ -n "${ORCHA_NO_RC:-}" ]; then
+    say "Shell completion: skipped (ORCHA_NO_RC is set). Load it yourself: eval \"\$(orcha completion zsh)\""
+    case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "Add $BIN_DIR to your PATH." ;; esac
+elif [ -n "$CHANGED" ]; then
+    say "Shell completion: set up in$CHANGED"
+    [ -n "$ALREADY" ] && say "                  already set up in$ALREADY"
+    say "                  open a new terminal, or run: exec \$SHELL"
+elif [ -n "$ALREADY" ]; then
+    say "Shell completion: already set up in$ALREADY"
 fi
-case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *) [ -n "${ORCHA_NO_RC:-}" ] && say "Add $BIN_DIR to your PATH." ;;
-esac
+if [ -n "$FISH" ]; then
+    say "Shell completion: fish file installed at $FISH"
+fi
+if [ -z "${ORCHA_NO_RC:-}" ] && [ -z "$CHANGED$ALREADY$FISH" ]; then
+    say "Shell completion: your shell is not bash, zsh or fish, so nothing was set up."
+    say "                  orcha completion prints a script for those three shells."
+fi
+
+# Remote hosts are only touched when asked, since that copies a file onto other
+# machines. `orcha deploy` installs the Linux x86_64 build that this binary carries.
+if have rex; then
+    say ""
+    if [ -n "${ORCHA_DEPLOY:-}" ]; then
+        say "Installing on your Rex hosts:"
+        "$ORCHA" deploy || say "deploy failed, run it again later: orcha deploy"
+    else
+        say "Rex hosts: not deployed yet, this install only covers this machine."
+        say "            To install or update orcha on all of them, run: orcha deploy"
+    fi
+fi
 say ""
 say "Run: orcha"
