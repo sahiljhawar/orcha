@@ -1,0 +1,26 @@
+[package]
+name = "orcha"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+readme = "README.md"
+description = "One terminal list of every Claude Code session on every Rex host"
+build = "build.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[dependencies]
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+libc = "0.2.191"
+memchr = "2.8.4"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
