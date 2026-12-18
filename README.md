@@ -8,13 +8,12 @@ Close a Claude session and forget where it was? `orcha` finds it again. It lists
 
 ## Features
 
-- One list for local and remote sessions, with live status (busy, idle, waiting for you)
+- One list for local and remote sessions, with live status
 - Open a session in a Rex tab, or focus its tab if it is already open
-- Full-text search across all conversations on all hosts (ripgrep engine)
-- Preview pane with cost, tokens, branch and the conversation, with markdown rendered
+- Full-text search across all conversations on all hosts (`ripgrep` engine)
+- Preview pane with the conversation
 - Live pane tail for running sessions, and a bell when one waits for input
 - Rename (optionally written into Claude's own title), pin, sort, group by directory
-- Mouse support: click column headers to sort, drag to select and copy text
 - Shell commands: `orcha ls`, `find`, `grep`, `open`, `last`, `here`, `watch`
 
 ## Install
@@ -22,7 +21,8 @@ Close a Claude session and forget where it was? `orcha` finds it again. It lists
 Download a binary from the releases page, or build it:
 
 ```sh
-cargo build --release     # plain build
+git clone https://github.com/sahiljhawar/orcha
+cd orcha
 ./build.sh                # macOS build with the Linux build embedded for `orcha deploy`
 ```
 
@@ -32,7 +32,7 @@ To install it on your remote hosts (Linux x86_64 only):
 
 ```sh
 orcha deploy              # all Rex hosts
-orcha deploy HOST ...     # chosen hosts
+orcha deploy HOST ...     # chosen Rex hosts
 ```
 
 ## Usage
