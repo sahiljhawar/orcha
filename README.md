@@ -4,7 +4,7 @@
 
 One terminal list of every Claude Code session, on every Rex host.
 
-Close a Claude session and forget where it was? `orcha` finds it again. It lists sessions from your machine and your remote Rex hosts in one place, however they were started, and reopens them in a Rex tab. No web UI, no tmux. It is a single Rust binary with a ripgrep search engine built in.
+Close a Claude session and forget where it was? `orcha` finds it again. It lists sessions from your machine and your remote Rex hosts in one place, whether you started them by hand or from a script, and reopens them in a Rex tab. No web UI, no tmux. It is a single Rust binary with a ripgrep search engine built in.
 
 ## Features
 
