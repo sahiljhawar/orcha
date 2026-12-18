@@ -21,12 +21,10 @@ Close a Claude session and forget where it was? `orcha` finds it again. It lists
 Download a binary from the releases page, or build it:
 
 ```sh
-git clone https://github.com/sahiljhawar/orcha
-cd orcha
-./build.sh                # macOS build with the Linux build embedded for `orcha deploy`
+./build.sh                # builds for this machine and links it to ~/.local/bin/orcha
 ```
 
-Put the binary on your `PATH` (for example `~/.local/bin/orcha`).
+On macOS the script also builds the Linux x86_64 binary and embeds it, so `orcha deploy` works. Set `PREFIX` to install somewhere other than `~/.local/bin`, and make sure that folder is on your `PATH`.
 
 To install it on your remote hosts (Linux x86_64 only):
 
