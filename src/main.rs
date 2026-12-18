@@ -1,3 +1,4 @@
+mod completion;
 mod md;
 mod remote;
 mod rexio;
@@ -26,6 +27,7 @@ const HELP: &str = "orcha: one terminal list of every Claude Code session, on ev
   orcha here                 open the most recent session in this directory (also: orcha -c)
   orcha watch                print and ring the bell when a session waits for you
   orcha deploy [HOST...]     install this binary on your Rex hosts
+  orcha completion SHELL     print a completion script (bash, zsh or fish)
 
 ID is any unique prefix of the session id.";
 
@@ -80,6 +82,16 @@ fn main() {
             return println!("{}", r);
         }
         "help" | "-h" | "--help" => return println!("{}", HELP),
+        "completion" => {
+            let sh = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            return match completion::script(sh) {
+                Some(s) => print!("{}", s),
+                None => {
+                    eprintln!("usage: orcha completion <{}>", completion::SHELLS.replace(", ", "|"));
+                    std::process::exit(2);
+                }
+            };
+        }
         _ => {}
     }
 
