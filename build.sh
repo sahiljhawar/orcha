@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds orcha for this machine and puts it on your PATH (~/.local/bin/orcha).
+# Builds orcha for this machine, puts it on your PATH (~/.local/bin/orcha) and
+# installs the shell completions.
 # On macOS the static Linux x86_64 build is embedded too, so `orcha deploy`
 # can install orcha on your Rex hosts. Set PREFIX to install elsewhere.
 set -e
@@ -28,13 +29,6 @@ cp target/release/orcha dist/orcha
 [ -n "$LINUX_BIN" ] && cp "$LINUX_BIN" dist/orcha-linux-x86_64
 [ "$OS" = "Darwin" ] && codesign --force --sign - dist/orcha >/dev/null 2>&1 || true
 
-# Put it on the PATH.
-mkdir -p "$BIN_DIR"
-ln -sfn "$PWD/dist/orcha" "$BIN_DIR/orcha"
+# Put it on the PATH and install the shell completions (install.sh does both).
 ls -lh dist
-echo "installed: $BIN_DIR/orcha"
-case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *) echo "note: $BIN_DIR is not on your PATH. Add this to your shell profile:"
-       echo "  export PATH=\"$BIN_DIR:\$PATH\"" ;;
-esac
+ORCHA_LOCAL="$PWD/dist/orcha" PREFIX="$BIN_DIR" sh ./install.sh
