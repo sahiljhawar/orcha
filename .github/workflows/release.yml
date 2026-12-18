@@ -1,0 +1,95 @@
+name: release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match Cargo.toml
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
+          test "v$v" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != Cargo.toml v$v"; exit 1; }
+
+  # Static musl build for x86_64: runs on Rex hosts and is embedded in the macOS binary.
+  linux-static:
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - run: ORCHA_LINUX_BIN= cargo build --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orcha-linux-x86_64-musl
+          path: target/x86_64-unknown-linux-musl/release/orcha
+
+  # glibc builds inside manylinux_2_28, so they run on any distro with glibc 2.28 or newer.
+  linux-manylinux:
+    needs: check-version
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    container: quay.io/pypa/manylinux_2_28_${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: Build
+        run: |
+          . "$HOME/.cargo/env"
+          ORCHA_LINUX_BIN= cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orcha-linux-${{ matrix.arch }}-manylinux
+          path: target/release/orcha
+
+  macos-arm64:
+    needs: linux-static
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: orcha-linux-x86_64-musl
+          path: linux
+      - name: Build with the Linux build embedded
+        run: |
+          ORCHA_LINUX_BIN="$PWD/linux/orcha" cargo build --release
+          codesign --force --sign - target/release/orcha
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orcha-macos-arm64
+          path: target/release/orcha
+
+  publish:
+    needs: [linux-static, linux-manylinux, macos-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package
+        run: |
+          mkdir out
+          for d in artifacts/*; do
+            n=$(basename "$d")
+            chmod +x "$d/orcha"
+            tar -C "$d" -czf "out/$n-${GITHUB_REF_NAME}.tar.gz" orcha
+          done
+          cd out && sha256sum * > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          generate_release_notes: true
