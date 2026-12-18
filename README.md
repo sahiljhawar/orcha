@@ -1,4 +1,4 @@
-> **Made by AI with a human in the loop.** The code was written by Claude (Anthropic) and directed, tested and reviewed by a human.
+> **Made by AI with a human in the loop.** The code was written by Claude. I decided what to build and tested it by using it, but has not reviewed the Rust code line by line. Read it (I mean ask your agent) before you trust it with anything important.
 
 # orcha
 
