@@ -141,7 +141,6 @@ struct App {
     poll_busy: bool,
     auto_t: Instant,
     poll_t: Instant,
-    notify_os: bool,
     body: usize,
     md_cache: std::cell::RefCell<HashMap<(u64, usize), Vec<Line<'static>>>>,
     list_w: usize,
@@ -156,9 +155,9 @@ struct App {
     quit: bool,
 }
 
-pub fn run(rows: Vec<Row>, notes: HashMap<String, HostNote>, hosts: Vec<(String, String)>, notify_os: bool) -> std::io::Result<()> {
+pub fn run(rows: Vec<Row>, notes: HashMap<String, HostNote>, hosts: Vec<(String, String)>) -> std::io::Result<()> {
     let (tx, rx) = channel();
-    let mut app = App::new(rows, notes, hosts, tx, notify_os);
+    let mut app = App::new(rows, notes, hosts, tx);
     let mut terminal = ratatui::init();
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| {
@@ -242,15 +241,8 @@ pub fn copy(text: &str) {
     let _ = o.flush();
 }
 
-pub fn os_notify(title: &str, body: &str) {
-    if cfg!(target_os = "macos") {
-        let script = format!("display notification {:?} with title {:?}", body, title);
-        let _ = std::process::Command::new("osascript").args(["-e", &script]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
-    }
-}
-
 impl App {
-    fn new(rows: Vec<Row>, notes: HashMap<String, HostNote>, hosts: Vec<(String, String)>, tx: Sender<Msg>, notify_os: bool) -> App {
+    fn new(rows: Vec<Row>, notes: HashMap<String, HostNote>, hosts: Vec<(String, String)>, tx: Sender<Msg>) -> App {
         App {
             rows, notes, hosts, tx, items: vec![], sel: 0, top: 0,
             filt: Default::default(), col: 2, live_only: false, content: None,
@@ -258,7 +250,7 @@ impl App {
             pv_id: String::new(), pv_t: Instant::now(), tails: HashMap::new(), tail_t: HashMap::new(), tail_busy: HashSet::new(),
             sort: Sort::Age, desc: true, group: false, collapsed: HashSet::new(),
             msg: String::new(), msg_t: Instant::now(), pending: HashSet::new(), searching: false, busy: false, poll_busy: false,
-            auto_t: Instant::now(), poll_t: Instant::now(), notify_os, body: 10, md_cache: Default::default(), list_w: 0, press: None, drag: None, held: None, screen: Vec::new(), pv_scroll: 0, pv_area: (0, 0, 0, 0), show_pane: true, claude_titles: load_state().claude_titles, quit: false,
+            auto_t: Instant::now(), poll_t: Instant::now(), body: 10, md_cache: Default::default(), list_w: 0, press: None, drag: None, held: None, screen: Vec::new(), pv_scroll: 0, pv_area: (0, 0, 0, 0), show_pane: true, claude_titles: load_state().claude_titles, quit: false,
         }
     }
 
@@ -506,7 +498,7 @@ impl App {
         }
     }
 
-    /// Ring the bell (and optionally the OS) when a session starts waiting for input.
+    /// Ring the bell when a session starts waiting for input.
     fn notify_waiting(&mut self, old: &HashMap<String, bool>) {
         let fresh: Vec<String> = self.rows.iter().filter(|r| r.waiting && !old.get(&r.id).copied().unwrap_or(false)).map(|r| format!("{} ({})", trunc(&r.title, 40), r.host)).collect();
         if let Some(first) = fresh.first() {
@@ -514,9 +506,6 @@ impl App {
             let _ = o.write_all(b"\x07");
             let _ = o.flush();
             self.say(format!("◆ waiting for you: {}", first));
-            if self.notify_os {
-                os_notify("Claude is waiting", first);
-            }
         }
     }
 
@@ -1288,7 +1277,7 @@ mod tests {
     #[test]
     fn selection_stays_highlighted_until_next_click_or_key() {
         let (tx, _rx) = channel();
-        let mut app = App::new(vec![], HashMap::new(), vec![], tx, false);
+        let mut app = App::new(vec![], HashMap::new(), vec![], tx);
         app.screen = vec![vec!["a".to_string(); 20]; 10];
         app.mouse(MouseEventKind::Down(MouseButton::Left), 2, 9);
         app.mouse(MouseEventKind::Drag(MouseButton::Left), 8, 9);

@@ -24,10 +24,10 @@ const HELP: &str = "orcha: one terminal list of every Claude Code session, on ev
   orcha open ID              open (or focus) a session in Rex
   orcha last                 open the most recent session on any host
   orcha here                 open the most recent session in this directory (also: orcha -c)
-  orcha watch [--notify]     print, ring the bell (and notify) when a session waits for you
+  orcha watch                print and ring the bell when a session waits for you
   orcha deploy [HOST...]     install this binary on your Rex hosts
 
-ID is any unique prefix of the session id. Flags: --notify also sends a desktop notification.";
+ID is any unique prefix of the session id.";
 
 fn mark(r: &Row) -> char {
     if !r.live {
@@ -102,12 +102,11 @@ fn main() {
         }
     }
     let hosts = rex_hosts();
-    let notify = flag("--notify") || std::env::var("ORCHA_NOTIFY").is_ok();
 
     match cmd {
-        "" | "--notify" => {
+        "" => {
             let (rows, notes) = all_rows(false, &hosts);
-            if let Err(e) = ui::run(rows, notes, hosts, notify) {
+            if let Err(e) = ui::run(rows, notes, hosts) {
                 eprintln!("orcha: {}", e);
             }
         }
@@ -176,13 +175,13 @@ fn main() {
                 None => eprintln!("no session found{}", if cmd == "last" { "" } else { " in this directory" }),
             }
         }
-        "watch" => watch(&hosts, notify),
+        "watch" => watch(&hosts),
         _ => println!("{}", HELP),
     }
 }
 
 /// Opt-in foreground watcher: tells you when a session starts waiting for input.
-fn watch(hosts: &[(String, String)], notify: bool) {
+fn watch(hosts: &[(String, String)]) {
     let mut seen: HashMap<String, bool> = HashMap::new();
     let mut tick = 0;
     println!("watching sessions (Ctrl+C to stop)...");
@@ -193,9 +192,6 @@ fn watch(hosts: &[(String, String)], notify: bool) {
             let was = seen.get(&r.id).copied().unwrap_or(false);
             if r.waiting && !was {
                 println!("\x07◆ waiting: {} ({})", trunc(&r.title, 60), r.host);
-                if notify {
-                    ui::os_notify("Claude is waiting", &format!("{} ({})", trunc(&r.title, 60), r.host));
-                }
             }
             seen.insert(r.id.clone(), r.waiting);
         }
