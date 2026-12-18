@@ -214,9 +214,19 @@ pub fn get_preview(r: &Row, q: &str) -> Preview {
 
 /// Copy the embedded Linux build to the hosts (scp to ~/.local/bin/orcha).
 pub fn deploy(hosts: &[(String, String)], only: &[String]) {
-    let bytes: &[u8] = crate::LINUX_BIN;
+    // The macOS and Linux arm64 builds embed the Linux x86_64 build. The Linux
+    // x86_64 build is that build, so it installs itself.
+    let own: Vec<u8>;
+    let bytes: &[u8] = if !crate::LINUX_BIN.is_empty() {
+        crate::LINUX_BIN
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        own = std::env::current_exe().ok().and_then(|p| fs::read(p).ok()).unwrap_or_default();
+        &own
+    } else {
+        &[]
+    };
     if bytes.is_empty() {
-        eprintln!("this build has no Linux binary embedded; run build.sh to produce one");
+        eprintln!("this build has no Linux x86_64 binary to install on hosts (use the macOS or Linux x86_64 release)");
         return;
     }
     let tmp = std::env::temp_dir().join(format!("orcha-linux-{}", std::process::id()));
