@@ -13,7 +13,7 @@ Close a Claude session and forget where it was? `orcha` finds it again. It lists
 - Full-text search across all conversations on all hosts (`ripgrep` engine)
 - Preview pane with the conversation
 - Live pane tail for running sessions
-- Rename (optionally written into Claude's own title), pin, sort, group by directory
+- Rename (optionally written into Claude's own title), pin, sort, group by directory or host (sort by that column)
 - A quick switcher inside Rex's command palette (see Rex integration)
 - Shell commands: `orcha ls`, `find`, `grep`, `open`, `last`, `here`
 

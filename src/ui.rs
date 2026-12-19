@@ -133,6 +133,8 @@ struct App {
     sort: Sort,
     desc: bool,
     group: bool,
+    /// What groups are made of: the host or dir column, whichever was sorted by last.
+    group_by: Sort,
     collapsed: HashSet<String>,
     msg: String,
     msg_t: Instant,
@@ -251,7 +253,7 @@ impl App {
             filt: Default::default(), col: 2, live_only: false, content: None,
             mode: Mode::Normal, prompt: None, preview_on: false, pv: HashMap::new(), pv_loading: HashSet::new(),
             pv_id: String::new(), pv_t: Instant::now(), tails: HashMap::new(), tail_t: HashMap::new(), tail_busy: HashSet::new(),
-            sort: Sort::Age, desc: true, group: false, collapsed: HashSet::new(),
+            sort: Sort::Age, desc: true, group: false, group_by: Sort::Dir, collapsed: HashSet::new(),
             msg: String::new(), msg_t: Instant::now(), pending: HashSet::new(), searching: false, busy: false, poll_busy: false, poll_now: false,
             auto_t: Instant::now(), poll_t: Instant::now(), body: 10, md_cache: Default::default(), list_w: 0, press: None, drag: None, held: None, screen: Vec::new(), pv_scroll: 0, pv_area: (0, 0, 0, 0), show_pane: true, claude_titles: load_state().claude_titles, quit: false,
         }
@@ -277,6 +279,20 @@ impl App {
         has(&r.host, &self.filt[0]) && has(&r.cwd, &self.filt[1]) && has(&format!("{} {}", r.title, r.prompt), &self.filt[2])
     }
 
+    /// Sort by a column. Host and dir also become what the list is grouped by;
+    /// age and name only order the sessions inside the groups there are.
+    fn sort_by(&mut self, k: Sort) {
+        self.sort = k;
+        self.desc = k.default_desc();
+        if matches!(k, Sort::Host | Sort::Dir) {
+            self.group_by = k;
+        }
+    }
+
+    fn group_key<'a>(&self, r: &'a Row) -> &'a str {
+        if self.group_by == Sort::Host { &r.host } else { &r.cwd }
+    }
+
     fn rebuild(&mut self) {
         let mut idx: Vec<usize> = (0..self.rows.len()).filter(|&i| self.row_ok(&self.rows[i])).collect();
         let rows = &self.rows;
@@ -297,16 +313,17 @@ impl App {
         if !self.group {
             self.items.extend(idx.into_iter().map(Item::Row));
         } else {
-            // Groups by project directory, the busiest (most recent) group first.
+            // By name when that column is sorted, else the most recent group first.
             let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
             for i in idx {
-                match groups.iter_mut().find(|g| g.0 == rows[i].cwd) {
+                let key = self.group_key(&rows[i]);
+                match groups.iter_mut().find(|g| g.0 == key) {
                     Some(g) => g.1.push(i),
-                    None => groups.push((rows[i].cwd.clone(), vec![i])),
+                    None => groups.push((key.to_string(), vec![i])),
                 }
             }
-            if self.sort == Sort::Dir {
-                groups.sort_by(|a, b| a.0.cmp(&b.0));
+            if self.sort == self.group_by {
+                groups.sort_by_key(|g| g.0.to_lowercase());
                 if self.desc {
                     groups.reverse();
                 }
@@ -316,9 +333,9 @@ impl App {
                     groups.reverse();
                 }
             }
-            for (dir, members) in groups {
-                let col = self.collapsed.contains(&dir);
-                self.items.push(Item::Header(dir, members.len(), col));
+            for (key, members) in groups {
+                let col = self.collapsed.contains(&key);
+                self.items.push(Item::Header(key, members.len(), col));
                 if !col {
                     self.items.extend(members.into_iter().map(Item::Row));
                 }
@@ -753,8 +770,7 @@ impl App {
                     }
                     'p' => self.toggle_pin(),
                     't' => {
-                        self.sort = self.sort.next();
-                        self.desc = self.sort.default_desc();
+                        self.sort_by(self.sort.next());
                         self.rebuild();
                     }
                     '-' => {
@@ -766,11 +782,11 @@ impl App {
                             self.say("grouping is off, press d first");
                         } else {
                             // Fold every group, or unfold them all if they are all folded already.
-                            let dirs: HashSet<String> = self.rows.iter().filter(|r| self.row_ok(r)).map(|r| r.cwd.clone()).collect();
-                            if dirs.iter().all(|d| self.collapsed.contains(d)) {
+                            let keys: HashSet<String> = self.rows.iter().filter(|r| self.row_ok(r)).map(|r| self.group_key(r).to_string()).collect();
+                            if keys.iter().all(|k| self.collapsed.contains(k)) {
                                 self.collapsed.clear();
                             } else {
-                                self.collapsed.extend(dirs);
+                                self.collapsed.extend(keys);
                             }
                             self.sel = 0;
                             self.top = 0;
@@ -803,15 +819,7 @@ impl App {
                 }
             }
             KeyCode::Enter => match self.items.get(self.sel) {
-                Some(Item::Header(dir, _, collapsed)) => {
-                    let dir = dir.clone();
-                    if *collapsed {
-                        self.collapsed.remove(&dir);
-                    } else {
-                        self.collapsed.insert(dir);
-                    }
-                    self.rebuild();
-                }
+                Some(Item::Header(..)) => self.toggle_fold(self.sel),
                 Some(Item::Row(i)) => {
                     let r = self.rows[*i].clone();
                     self.open(r, false);
@@ -857,6 +865,17 @@ impl App {
         lines.join("\n")
     }
 
+    /// Fold or unfold the group whose title is at this place in the list.
+    fn toggle_fold(&mut self, at: usize) {
+        if let Some(Item::Header(key, ..)) = self.items.get(at) {
+            let key = key.clone();
+            if !self.collapsed.remove(&key) {
+                self.collapsed.insert(key);
+            }
+            self.rebuild();
+        }
+    }
+
     fn header_click(&mut self, x: usize) {
         if let Some((label, _, _)) = COLS.iter().find(|(_, a, b)| x >= *a && (*b == usize::MAX || x <= *b)) {
             let key = match *label {
@@ -869,10 +888,7 @@ impl App {
             match key {
                 // Click a column to sort by it, click it again to flip the order.
                 Some(k) if k == self.sort => self.desc = !self.desc,
-                Some(k) => {
-                    self.sort = k;
-                    self.desc = k.default_desc();
-                }
+                Some(k) => self.sort_by(k),
                 None => self.live_only = !self.live_only,
             }
             self.sel = 0;
@@ -926,6 +942,7 @@ impl App {
                         }
                     }
                     (Some((px, 1)), None) => self.header_click(px),
+                    (Some((px, py)), None) if py >= 2 && py < 2 + self.body && px < self.list_w => self.toggle_fold(self.top + py - 2),
                     _ => {}
                 }
             }
@@ -989,7 +1006,7 @@ impl App {
             head += &format!("  [contains: {}]", q);
         }
         if self.group {
-            head += "  [grouped]";
+            head += &format!("  [grouped by {}]", self.group_by.label());
         }
         let act: Vec<String> = FILTER_COLS.iter().zip(self.filt.iter()).filter(|(_, v)| !v.is_empty()).map(|(c, v)| format!("{}={}", c, v)).collect();
         if !act.is_empty() || self.live_only {
@@ -1059,9 +1076,10 @@ impl App {
             };
             let selected = j == self.sel;
             let line = match it {
-                Item::Header(dir, n, col) => {
-                    let t = format!("{} {}", if *col { "▸" } else { "▾" }, short_cwd(dir));
-                    Line::from(vec![Span::styled(t, bold.fg(Color::Magenta)), Span::styled(format!("  ({})", n), dim)]).style(if selected { Style::default().bg(SEL_BG) } else { Style::default() })
+                Item::Header(key, n, col) => {
+                    let t = format!("{} {}", if *col { "▸" } else { "▾" }, short_cwd(key));
+                    let fg = if self.group_by == Sort::Host { host_color(key) } else { Color::Magenta };
+                    Line::from(vec![Span::styled(t, bold.fg(fg)), Span::styled(format!("  ({})", n), dim)]).style(if selected { Style::default().bg(SEL_BG) } else { Style::default() })
                 }
                 Item::Row(ri) => {
                     let r = &self.rows[*ri];
@@ -1316,6 +1334,47 @@ mod tests {
         app.held = Some(((0, 9), (3, 9)));
         app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         assert!(app.held.is_none() && !app.quit, "Esc only clears the highlight");
+    }
+
+    #[test]
+    fn groups_follow_the_host_or_dir_column() {
+        let row = |id: &str, host: &str, cwd: &str, last| Row { id: id.into(), host: host.into(), cwd: cwd.into(), last, ..Default::default() };
+        let rows = vec![row("1", "local", "/b", 4), row("2", "hpc", "/a", 3), row("3", "local", "/a", 2), row("4", "hpc", "/b", 1)];
+        let mut app = App::new(rows, HashMap::new(), vec![], channel().0);
+        let shown = |a: &App| a.items.iter().map(|i| match i { Item::Header(k, ..) => k.clone(), Item::Row(i) => a.rows[*i].id.clone() }).collect::<Vec<_>>().join(" ");
+        app.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+        assert_eq!(shown(&app), "/b 1 4 /a 2 3", "dir by default, newest group first");
+        app.header_click(8); // host column
+        assert_eq!(shown(&app), "hpc 2 4 local 1 3");
+        app.header_click(8); // again: flipped
+        assert_eq!(shown(&app), "local 1 3 hpc 2 4");
+        app.header_click(3); // age keeps the host groups
+        assert_eq!(shown(&app), "local 1 3 hpc 2 4");
+        app.header_click(20); // dir column
+        assert_eq!(shown(&app), "/a 2 3 /b 1 4");
+    }
+
+    #[test]
+    fn clicking_a_group_title_folds_it() {
+        let row = |id: &str, cwd: &str, last| Row { id: id.into(), host: "local".into(), cwd: cwd.into(), last, ..Default::default() };
+        let mut app = App::new(vec![row("1", "/a", 2), row("2", "/b", 1)], HashMap::new(), vec![], channel().0);
+        app.list_w = 80;
+        app.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+        let click = |a: &mut App, y| {
+            a.mouse(MouseEventKind::Down(MouseButton::Left), 4, y);
+            a.mouse(MouseEventKind::Up(MouseButton::Left), 4, y);
+        };
+        assert_eq!(app.items.len(), 4);
+        click(&mut app, 2); // title of /a
+        assert_eq!(app.items.len(), 3);
+        click(&mut app, 3); // title of /b, which moved up
+        assert_eq!(app.items.len(), 2);
+        click(&mut app, 2);
+        assert_eq!(app.items.len(), 3, "unfolds again");
+        click(&mut app, 3); // a session row only gets selected
+        assert_eq!((app.items.len(), app.sel), (3, 1));
+        click(&mut app, 9); // empty space below the list
+        assert_eq!(app.items.len(), 3);
     }
 
     #[test]
