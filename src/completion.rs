@@ -19,11 +19,11 @@ _orcha() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     cmd="${COMP_WORDS[1]}"
     if [ "$COMP_CWORD" -eq 1 ]; then
-        COMPREPLY=($(compgen -W "ls find grep preview open last here watch deploy completion help" -- "$cur"))
+        COMPREPLY=($(compgen -W "ls find grep preview open last here deploy completion help" -- "$cur"))
         return
     fi
     case "$cmd" in
-        ls) COMPREPLY=($(compgen -W "-n --host --live --refresh" -- "$cur")) ;;
+        ls) COMPREPLY=($(compgen -W "-n --host --live --refresh --json" -- "$cur")) ;;
         open) if [[ "$cur" == -* ]]; then COMPREPLY=($(compgen -W "--force" -- "$cur")); else COMPREPLY=($(compgen -W "$(orcha ls -n 1000 2>/dev/null | awk '{print $1}')" -- "$cur")); fi ;;
         preview) COMPREPLY=($(compgen -W "$(orcha ls -n 1000 2>/dev/null | awk '{print $1}')" -- "$cur")) ;;
         here) COMPREPLY=($(compgen -W "-c" -- "$cur")) ;;
@@ -45,7 +45,6 @@ _orcha() {
         'open:open or focus a session in Rex'
         'last:open the most recent session'
         'here:open the most recent session in this directory'
-        'watch:report when a session waits for you'
         'deploy:install orcha on your Rex hosts'
         'completion:print a shell completion script'
         'help:show help'
@@ -55,7 +54,7 @@ _orcha() {
         return
     fi
     case $words[2] in
-        ls) _arguments '-n[number of sessions]:count:' '--host[only this host]:host:' '--live[only running sessions]' '--refresh[refresh remote hosts]' ;;
+        ls) _arguments '-n[number of sessions]:count:' '--host[only this host]:host:' '--live[only running sessions]' '--refresh[refresh remote hosts]' '--json[print as JSON]' ;;
         open) if [[ $words[CURRENT] == -* ]]; then compadd -- --force; else ids=(${(f)"$(orcha ls -n 1000 2>/dev/null | awk '{print $1}')"}); compadd -- $ids; fi ;;
         preview) ids=(${(f)"$(orcha ls -n 1000 2>/dev/null | awk '{print $1}')"}); compadd -- $ids ;;
         here) compadd -- -c ;;
@@ -78,7 +77,6 @@ complete -c orcha -n __fish_use_subcommand -a preview -d 'show the last messages
 complete -c orcha -n __fish_use_subcommand -a open -d 'open or focus a session in Rex'
 complete -c orcha -n __fish_use_subcommand -a last -d 'open the most recent session'
 complete -c orcha -n __fish_use_subcommand -a here -d 'open the most recent session in this directory'
-complete -c orcha -n __fish_use_subcommand -a watch -d 'report when a session waits for you'
 complete -c orcha -n __fish_use_subcommand -a deploy -d 'install orcha on your Rex hosts'
 complete -c orcha -n __fish_use_subcommand -a completion -d 'print a shell completion script'
 complete -c orcha -n __fish_use_subcommand -a help -d 'show help'
@@ -86,6 +84,7 @@ complete -c orcha -n '__fish_seen_subcommand_from ls' -s n -d 'number of session
 complete -c orcha -n '__fish_seen_subcommand_from ls' -l host -d 'only this host'
 complete -c orcha -n '__fish_seen_subcommand_from ls' -l live -d 'only running sessions'
 complete -c orcha -n '__fish_seen_subcommand_from ls' -l refresh -d 'refresh remote hosts'
+complete -c orcha -n '__fish_seen_subcommand_from ls' -l json -d 'print as JSON'
 complete -c orcha -n '__fish_seen_subcommand_from open' -l force -d 'open a second copy'
 complete -c orcha -n '__fish_seen_subcommand_from open preview' -a '(__orcha_ids)'
 complete -c orcha -n '__fish_seen_subcommand_from here' -s c

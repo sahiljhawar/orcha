@@ -9,7 +9,6 @@ mod ui;
 mod util;
 
 use remote::*;
-use std::collections::HashMap;
 use types::*;
 
 /// The Linux x86_64 build, embedded by build.sh, that `orcha deploy` installs on hosts.
@@ -18,14 +17,13 @@ pub static LINUX_BIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/linux.bi
 const HELP: &str = "orcha: one terminal list of every Claude Code session, on every Rex host
 
   orcha                      open the picker
-  orcha ls [-n N] [--host H] [--live] [--refresh]
+  orcha ls [-n N] [--host H] [--live] [--refresh] [--json]
   orcha find TEXT            search titles, prompts and directories
   orcha grep TEXT            search inside conversations on every host
   orcha preview ID           last messages, cost and tokens of a session
   orcha open ID              open (or focus) a session in Rex
   orcha last                 open the most recent session on any host
   orcha here                 open the most recent session in this directory (also: orcha -c)
-  orcha watch                print and ring the bell when a session waits for you
   orcha deploy [HOST...]     install this binary on your Rex hosts
   orcha completion SHELL     print a completion script (bash, zsh or fish)
 
@@ -45,6 +43,19 @@ fn mark(r: &Row) -> char {
 
 fn print_row(r: &Row) {
     println!("{} {}  {:<4} {:<7} {:<28} {}", &r.id[..8.min(r.id.len())], mark(r), ago(r.last), trunc(&r.host, 7), short_cwd(&r.cwd), if r.title.is_empty() { "(untitled)" } else { &r.title });
+}
+
+/// One row of the Rex quick switcher, in the shape `rex.ui.pick` takes.
+fn switcher_item(r: &Row) -> serde_json::Value {
+    let state = if r.waiting { "waiting for you" } else if r.live { "running" } else { "" };
+    let icon = if r.pin { "star" } else if r.live { "terminal" } else if r.host != "local" { "server" } else { "clock" };
+    serde_json::json!({
+        "id": r.id,
+        "title": if r.title.is_empty() { "(untitled)" } else { &r.title },
+        "subtitle": format!("{}  {}  {}", r.host, short_cwd(&r.cwd), ago(r.last)),
+        "detail": state,
+        "icon": icon,
+    })
 }
 
 fn pick<'a>(rows: &'a [Row], prefix: &str) -> Option<&'a Row> {
@@ -142,7 +153,18 @@ fn main() {
                 let q = rest.join(" ");
                 rows.retain(|r| word_match(r, &q));
             }
-            rows.iter().take(n).for_each(print_row);
+            if flag("--json") {
+                // For the Rex quick switcher: waiting first looks at local panes only,
+                // since remote ones are too slow for a list that opens on a key press.
+                rows.sort_by_key(|r| !(r.live && r.host == "local"));
+                let k = rows.iter().take_while(|r| r.live && r.host == "local").count();
+                rexio::detect_waiting(&mut rows[..k]);
+                rows.sort_by_key(|r| (!r.pin, !r.waiting, !r.live, std::cmp::Reverse(r.last)));
+                let out: Vec<_> = rows.iter().take(n).map(switcher_item).collect();
+                println!("{}", serde_json::Value::Array(out));
+            } else {
+                rows.iter().take(n).for_each(print_row);
+            }
             for (k, v) in &notes {
                 if !v.error.is_empty() {
                     eprintln!("note: {} unreachable ({}), showing cache", k, v.error);
@@ -169,8 +191,7 @@ fn main() {
             }
         }
         "open" if !rest.is_empty() => {
-            let (mut rows, _) = all_rows(false, &hosts);
-            rexio::detect_waiting(&mut rows);
+            let (rows, _) = all_rows(false, &hosts);
             if let Some(r) = pick(&rows, &rest[0]) {
                 println!("{}", rexio::open_session(r, flag("--force")));
             }
@@ -187,27 +208,6 @@ fn main() {
                 None => eprintln!("no session found{}", if cmd == "last" { "" } else { " in this directory" }),
             }
         }
-        "watch" => watch(&hosts),
         _ => println!("{}", HELP),
-    }
-}
-
-/// Opt-in foreground watcher: tells you when a session starts waiting for input.
-fn watch(hosts: &[(String, String)]) {
-    let mut seen: HashMap<String, bool> = HashMap::new();
-    let mut tick = 0;
-    println!("watching sessions (Ctrl+C to stop)...");
-    loop {
-        let (mut rows, _) = all_rows(tick % 6 == 0, hosts);
-        rexio::detect_waiting(&mut rows);
-        for r in &rows {
-            let was = seen.get(&r.id).copied().unwrap_or(false);
-            if r.waiting && !was {
-                println!("\x07◆ waiting: {} ({})", trunc(&r.title, 60), r.host);
-            }
-            seen.insert(r.id.clone(), r.waiting);
-        }
-        tick += 1;
-        std::thread::sleep(std::time::Duration::from_secs(10));
     }
 }
