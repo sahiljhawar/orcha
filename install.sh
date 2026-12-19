@@ -126,6 +126,77 @@ if [ -z "${ORCHA_NO_RC:-}" ]; then
     fi
 fi
 
+# Rex: two actions with key bindings, the full picker in a new tab and a quick
+# switcher in the command palette. An older orcha block is replaced, and the
+# config is only changed if Rex accepts the result.
+LUA="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
+REXKEY=""
+if [ -z "${ORCHA_NO_RC:-}" ] && have rex; then
+    mkdir -p "$(dirname "$LUA")"
+    TRY=$(mktemp)
+    # Everything outside an earlier orcha block, without trailing blank lines.
+    if [ -f "$LUA" ]; then
+        awk '/^-- >>> orcha >>>/{skip=1} !skip{ if ($0=="") blank++; else { while (blank>0) { print ""; blank-- } print } } /^-- <<< orcha <<</{skip=0}' "$LUA" >"$TRY"
+    fi
+    # The Rex server's own PATH may not have rex or orcha on it.
+    LUAPATH="$(dirname "$(command -v rex)"):$BIN_DIR:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    cat >>"$TRY" <<EOF
+
+-- >>> orcha >>>
+local orcha = "$ORCHA"
+local orcha_path = "$LUAPATH"
+
+rex.action{
+  name  = "orcha_picker",
+  title = "Orcha: open the picker",
+  run   = function(ctx, args)
+    rex.session.new_window{ layout = rex.layout.block{
+      flavor = "com.superlogical.terminal.shell",
+      options = { command = { os.getenv("SHELL") or "/bin/sh", "-lic", 'exec "$ORCHA"' } },
+    } }
+  end,
+}
+
+rex.action{
+  name  = "orcha_switch",
+  title = "Orcha: switch to a Claude session",
+  args  = { id = "string?" },
+  run   = function(ctx, args)
+    local env = { PATH = orcha_path, REX_SESSION = ctx.session_id, REX_BLOCK = ctx.block_id }
+    local id = args.id
+    if not id then
+      local r = rex.exec({ orcha, "ls", "--json", "-n", "200" }, { env = env, timeout = 15 })
+      local items = r and r.ok and rex.json.decode(r.stdout)
+      if not items then
+        rex.log("orcha_switch: could not list sessions: " .. (r and r.stderr or "orcha did not start"))
+        return "orcha could not list sessions"
+      end
+      id = rex.ui.pick{ title = "Claude sessions", placeholder = "type to filter", items = items }
+      if not id then return end
+    end
+    local r = rex.exec({ orcha, "open", id }, { env = env, timeout = 25 })
+    local out = r and (r.stdout .. r.stderr) or "orcha did not start"
+    rex.log("orcha_switch: " .. out)
+    return out
+  end,
+}
+
+rex.bind("cmd+shift+o", "orcha_picker")
+rex.bind("cmd+o", "orcha_switch")
+-- <<< orcha <<<
+EOF
+    if cmp -s "$TRY" "$LUA"; then
+        :
+    elif REX_CONFIG="$TRY" rex config check >/dev/null 2>&1; then
+        cat "$TRY" >"$LUA"
+        rex config reload >/dev/null 2>&1 || true
+        REXKEY=1
+    else
+        say "Rex config: left alone, Rex rejected the orcha block."
+    fi
+    rm -f "$TRY"
+fi
+
 say ""
 if [ -n "${ORCHA_NO_RC:-}" ]; then
     say "Shell completion: skipped (ORCHA_NO_RC is set). Load it yourself: eval \"\$(orcha completion zsh)\""
@@ -156,6 +227,11 @@ if have rex; then
         say "Rex hosts: not deployed yet, this install only covers this machine."
         say "            To install or update orcha on all of them, run: orcha deploy"
     fi
+fi
+if [ -n "$REXKEY" ]; then
+    say ""
+    say "Rex: updated $LUA"
+    say "     cmd+shift+o opens the picker, cmd+o is the quick switcher."
 fi
 say ""
 say "Run: orcha"
