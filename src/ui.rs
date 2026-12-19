@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 enum Msg {
     Rows(Vec<Row>, HashMap<String, HostNote>),
     Live(Vec<Row>),
+    Changed,
     Say(String),
     Preview((String, String), Preview),
     Tail(String, String, Vec<String>),
@@ -139,6 +140,7 @@ struct App {
     searching: bool,
     busy: bool,
     poll_busy: bool,
+    poll_now: bool,
     auto_t: Instant,
     poll_t: Instant,
     body: usize,
@@ -167,6 +169,7 @@ pub fn run(rows: Vec<Row>, notes: HashMap<String, HostNote>, hosts: Vec<(String,
     execute!(std::io::stdout(), EnableMouseCapture)?;
     app.start_refresh();
     let res = app.event_loop(&mut terminal, rx);
+    rexio::stop_watching();
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     res
@@ -249,7 +252,7 @@ impl App {
             mode: Mode::Normal, prompt: None, preview_on: false, pv: HashMap::new(), pv_loading: HashSet::new(),
             pv_id: String::new(), pv_t: Instant::now(), tails: HashMap::new(), tail_t: HashMap::new(), tail_busy: HashSet::new(),
             sort: Sort::Age, desc: true, group: false, collapsed: HashSet::new(),
-            msg: String::new(), msg_t: Instant::now(), pending: HashSet::new(), searching: false, busy: false, poll_busy: false,
+            msg: String::new(), msg_t: Instant::now(), pending: HashSet::new(), searching: false, busy: false, poll_busy: false, poll_now: false,
             auto_t: Instant::now(), poll_t: Instant::now(), body: 10, md_cache: Default::default(), list_w: 0, press: None, drag: None, held: None, screen: Vec::new(), pv_scroll: 0, pv_area: (0, 0, 0, 0), show_pane: true, claude_titles: load_state().claude_titles, quit: false,
         }
     }
@@ -362,6 +365,19 @@ impl App {
         });
     }
 
+    /// Have Rex report state changes on every host with a running session.
+    fn watch_hosts(&self) {
+        let hosts: HashSet<String> = self.rows.iter().filter(|r| r.live).map(|r| r.host.clone()).collect();
+        for h in hosts {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                rexio::watch(&h, move || {
+                    let _ = tx.send(Msg::Changed);
+                })
+            });
+        }
+    }
+
     fn start_poll(&mut self) {
         self.poll_t = Instant::now();
         if self.poll_busy || self.busy {
@@ -429,6 +445,7 @@ impl App {
                 self.notes = notes;
                 self.busy = false;
                 self.pv.clear();
+                self.watch_hosts();
                 self.notify_waiting(&old);
                 self.relocate(id);
             }
@@ -451,6 +468,7 @@ impl App {
                 self.notify_waiting(&old);
                 self.relocate(id);
             }
+            Msg::Changed => self.poll_now = true,
             Msg::Say(s) => self.say(s),
             Msg::Titled(id, title, res) => match res {
                 Ok(()) => {
@@ -514,7 +532,9 @@ impl App {
         if self.auto_t.elapsed() > Duration::from_secs(45) && !typing {
             self.start_refresh();
         }
-        if self.poll_t.elapsed() > Duration::from_secs(10) {
+        // A state change is picked up at once, the timer covers everything else.
+        if self.poll_t.elapsed() > Duration::from_secs(10) || (self.poll_now && !self.poll_busy && !self.busy) {
+            self.poll_now = false;
             self.start_poll();
         }
         if !self.msg.is_empty() && self.msg_t.elapsed() > Duration::from_secs(8) && self.pending.is_empty() && !self.searching {
