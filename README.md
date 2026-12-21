@@ -60,7 +60,7 @@ orcha completion SHELL    # print a completion script: bash, zsh or fish
 
 `ID` is any unique prefix of a session id.
 
-Keys in the picker: `enter` open, `/` filter, `s` search text, `v` preview, `n` rename, `p` pin, `t` sort, `-` flip, `d` group, `c` fold, `y` copy id, `Y` copy resume command, `q` quit.
+Keys in the picker: `enter` open, `/` filter, `s` search text, `v` preview, `n` rename, `p` pin, `t` sort, `-` flip, `d` group, `c` fold, `r` refresh, `y` copy id, `Y` copy resume command, `q` quit.
 
 ## Rex integration
 

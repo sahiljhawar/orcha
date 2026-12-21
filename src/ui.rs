@@ -1177,7 +1177,7 @@ impl App {
             ]),
             _ => {
                 let mut v = Vec::new();
-                for (k, l) in [("enter", "open"), ("/", "filter"), ("s", "search text"), ("v", "preview"), ("n", "rename"), ("p", "pin"), ("t", "sort"), ("-", "flip"), ("d", "group"), ("c", "fold"), ("y", "copy"), ("q", "quit")] {
+                for (k, l) in [("enter", "open"), ("/", "filter"), ("s", "search text"), ("v", "preview"), ("n", "rename"), ("p", "pin"), ("t", "sort"), ("-", "flip"), ("d", "group"), ("c", "fold"), ("r", "refresh"), ("y", "copy"), ("q", "quit")] {
                     v.push(Span::styled(k, key));
                     v.push(Span::styled(format!(" {}  ", l), dim));
                 }
