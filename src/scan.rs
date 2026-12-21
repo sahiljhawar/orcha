@@ -229,6 +229,7 @@ pub fn scan_here() -> Vec<Row> {
                 let d = Path::new(&path).parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("");
                 r.cwd = format!("/{}", d.trim_start_matches('-').replace('-', "/"));
             }
+            r.cwd_here = Some(Path::new(&r.cwd).is_dir());
             if let Some((pid, st)) = live.get(&r.id) {
                 r.live = true;
                 r.pid = *pid;

@@ -100,6 +100,9 @@ pub struct State {
     pub pinned: Vec<String>,
     /// Also write renames into Claude's own transcript (shown by /resume).
     pub claude_titles: bool,
+    /// The host each session was last seen running on, for hosts that share
+    /// a home folder and so all report it.
+    pub last_host: HashMap<String, String>,
 }
 
 pub fn load_state() -> State {
@@ -153,19 +156,43 @@ pub fn all_rows(refresh: bool, hosts: &[(String, String)]) -> (Vec<Row>, HashMap
             rows.push(r);
         }
     }
+    let mut st = load_state();
+    let mut rows = one_per_session(rows, &st.last_host);
+    let mut seen = false;
+    for r in rows.iter().filter(|r| r.live) {
+        if st.last_host.get(&r.id) != Some(&r.host) {
+            st.last_host.insert(r.id.clone(), r.host.clone());
+            seen = true;
+        }
+    }
+    if seen {
+        save_state(&st);
+    }
+    apply_state(&mut rows);
+    rows.sort_by_key(|r| (!r.pin, -r.last));
+    (rows, notes)
+}
+
+/// Keep one row per session id. Hosts that share a home folder all report its
+/// sessions, so the host is picked: the one it runs on, else the only one where
+/// its folder exists, else the one it was last seen running on, else the first.
+fn one_per_session(rows: Vec<Row>, last_host: &HashMap<String, String>) -> Vec<Row> {
+    let rank = |r: &Row| (r.live, r.cwd_here == Some(true), last_host.get(&r.id) == Some(&r.host));
     let mut best: HashMap<String, Row> = HashMap::new();
+    let mut order = Vec::new();
     for r in rows {
         match best.get(&r.id) {
-            Some(cur) if !(r.live && !cur.live) => {}
-            _ => {
+            Some(cur) if rank(&r) <= rank(cur) => {}
+            Some(_) => {
+                best.insert(r.id.clone(), r);
+            }
+            None => {
+                order.push(r.id.clone());
                 best.insert(r.id.clone(), r);
             }
         }
     }
-    let mut rows: Vec<Row> = best.into_values().collect();
-    apply_state(&mut rows);
-    rows.sort_by_key(|r| (!r.pin, -r.last));
-    (rows, notes)
+    order.into_iter().filter_map(|id| best.remove(&id)).collect()
 }
 
 /// Ids of sessions containing `q` on this machine and every host, plus the
@@ -265,5 +292,34 @@ pub fn deploy(hosts: &[(String, String)], only: &[String]) {
     let _ = fs::remove_file(&tmp);
     if done.is_empty() {
         println!("nothing installed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str, host: &str, live: bool, here: Option<bool>) -> Row {
+        Row { id: id.into(), host: host.into(), live, cwd_here: here, ..Default::default() }
+    }
+
+    fn hosts(rows: Vec<Row>, last: &[(&str, &str)]) -> Vec<String> {
+        let last = last.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        one_per_session(rows, &last).into_iter().map(|r| format!("{}={}", r.id, r.host)).collect()
+    }
+
+    #[test]
+    fn picks_one_host_for_a_shared_session() {
+        let yes = Some(true);
+        // running wins over everything
+        assert_eq!(hosts(vec![row("a", "FLAG1", false, yes), row("a", "NG", true, Some(false))], &[("a", "FLAG1")]), ["a=NG"]);
+        // then the only host where the folder exists
+        assert_eq!(hosts(vec![row("a", "FLAG1", false, Some(false)), row("a", "NG", false, yes)], &[("a", "FLAG1")]), ["a=NG"]);
+        // then where it last ran
+        assert_eq!(hosts(vec![row("a", "FLAG1", false, yes), row("a", "NG", false, yes)], &[("a", "NG")]), ["a=NG"]);
+        // else the first host, and an old orcha that cannot tell counts as no
+        assert_eq!(hosts(vec![row("a", "FLAG1", false, None), row("a", "NG", false, None)], &[]), ["a=FLAG1"]);
+        // one row per id, in the order they came
+        assert_eq!(hosts(vec![row("b", "local", false, yes), row("a", "FLAG1", false, yes), row("a", "NG", false, yes)], &[]), ["b=local", "a=FLAG1"]);
     }
 }

@@ -22,6 +22,10 @@ pub struct Row {
     pub host: String,
     pub pin: bool,
     pub waiting: bool,
+    /// Whether the session's folder exists on the host that reported it. Hosts
+    /// that share a home folder report the same sessions, and this tells them
+    /// apart. None from an orcha too old to say.
+    pub cwd_here: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
